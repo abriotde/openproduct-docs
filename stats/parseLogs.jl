@@ -39,12 +39,21 @@ end
 
 botPatterns = ["bingbot","Googlebot","AhrefsBot"]
 
+function get_key_date(year, month, day)::Int
+	year*10000+month*100+day
+end
+function key_date2sql(key)::String
+	str = string(key)
+	str[1:4]*"-"*str[5:6]*"-"*str[7:8]
+end
+
 #=
 	Parse log file `filename` and generate a Dict with use statistics 
 =#
-function getStatsFromFile(filename, stats)
+function getStatsFromFile(filename, stats, year)
 	useragents = Dict{String, Int}()
 	visitors = dateRef = monthStr = yearStr = month_i = month_i = nothing
+	println("getStatsFromFile(",DATA_PATH*"/"*filename,")")
 	fd = GZip.open(DATA_PATH*"/"*filename, "r") do io
 		linenb = 0
 		while (line = readline(io))!=""
@@ -80,33 +89,31 @@ function getStatsFromFile(filename, stats)
 					monthStr = m[3]
 					yearStr = m[4]
 					month_i = MonthTranslation[monthStr]
-					if !haskey(monthVisitors, month_i)
-						monthVisitors[month_i] = Dict{String, Bool}()
+					if !haskey(monthVisitors, year*100+month_i)
+						monthVisitors[year*100+month_i] = Dict{String, Bool}()
 					end
 				elseif dateRef!=date
 					# Save values
 					date_i = parse(Int64, dateRef)
-					if !haskey(stats, month_i)
-						stats[month_i] = Dict{Int, Int}()
-					end
+					key_date = get_key_date(year, month_i, date_i)
 					val = length(visitors)
-					if haskey(stats[month_i], date_i)
-						val += stats[month_i][date_i]
+					if haskey(stats, key_date)
+						val += stats[key_date]
 					end
-					stats[month_i][date_i] = val
+					stats[key_date] = val
 					# Init for next dates
 					visitors = Dict{String, Bool}()
 					dateRef = date
 					monthStr = m[3]
 					yearStr = m[4]
 					month_i = MonthTranslation[monthStr]
-					if !haskey(monthVisitors, month_i)
-						monthVisitors[month_i] = Dict{String, Bool}()
+					if !haskey(monthVisitors, year*100+month_i)
+						monthVisitors[year*100+month_i] = Dict{String, Bool}()
 					end
 				end
 				# print(".")
 				visitors[ip] = true
-				monthVisitors[month_i][ip] = true
+				monthVisitors[year*100+month_i][ip] = true
 			# else
 			# 	println("Skip : ", line)
 			end
@@ -114,14 +121,9 @@ function getStatsFromFile(filename, stats)
 		# println("User-Agents: ", useragents)
 		# Save values
 		date_i = parse(Int64, dateRef);
-		if !haskey(stats, month_i)
-			stats[month_i] = Dict{Int, Int}()
-		end
+		key_date = get_key_date(year, month_i, date_i)
 		val = length(visitors)
-		if haskey(stats[month_i], date_i)
-			val += stats[month_i][date_i]
-		end
-		stats[month_i][date_i] = val
+		stats[key_date] = val
 		# println()
 	end
 	stats
@@ -130,16 +132,16 @@ end
 #=
 	Parse all log files in `DATA_PATH` and return  a Dict with use statistics 
 =#
-function getStats()::Dict{Int,Dict{Int, Int}}
-	stats = Dict{Int,Dict{Int, Int}}()
+function getStats()::Dict{Int, Int}
+	stats = Dict{Int, Int}()
 	for filename in readdir(DATA_PATH)
 		println("File : ",filename)
 		m=match(regexLogFile, filename)
 		if m!=nothing
 			month = m[2]
-			global year = m[3]
+			global year = parse(Int, m[3])
 			# println("Year:",year)
-			getStatsFromFile(filename, stats)
+			getStatsFromFile(filename, stats, year)
 			# println("stats : ",stats)
 		else
 			println("Error : file ",filename," not match")
@@ -152,31 +154,24 @@ end
 	Print human readable `stats` Dict of website use according to logfiles
 =#
 function printStats(stats)
-	for month in 1:12
-		if haskey(stats, month)
-			println("Month:",month)
-			monthStats = stats[month]
-			for day in 1:31
-				if haskey(monthStats, day)
-					println(day,"/",month,"/",year," => ",monthStats[day])
-				end
-			end
-			println("For month : ",length(monthVisitors[month]))
-		end
+	for (date, values) in stats
+		adate = key_date2sql(date)
+		println(adate," => ", values)
+	end
+	for (date, values) in monthVisitors
+		println("For month ",string(date), " : ",length(values))
 	end
 end
 #=
 	Load `stats` in PostgreSQL DB
 =#
-function loadStats(dbConnection::LibPQ.DBConnection, stats::Dict{Int,Dict{Int, Int}})::Bool
+function loadStats(dbConnection::LibPQ.DBConnection, stats::Dict{Int, Int})::Bool
 	sql = "Insert into stats_day(date, website_uniq_visit) VALUES (\$1, \$2) ON CONFLICT (date) DO UPDATE SET website_uniq_visit=EXCLUDED.website_uniq_visit;"
 	sqlInsert = DBInterface.prepare(dbConnection, sql)
-	for (month, values) in stats
-		for (day, v) in values
-			date = year*"-"*string(month)*"-"*string(day)
-			LibPQ.execute(sqlInsert, (date, v))
-			# println("Month:", month, "; Day:", day,"; Values:",v)
-		end
+	for (date, values) in stats
+		adate = key_date2sql(date)
+		LibPQ.execute(sqlInsert, (adate, values))
+		# println("Month:", month, "; Day:", day,"; Values:",v)
 	end
 	true
 end
@@ -192,4 +187,4 @@ end
 stats = getStats()
 printStats(stats)
 # print("ENV:", ENV)
-# loadStats(dbConnection, stats)
+loadStats(dbConnection, stats)

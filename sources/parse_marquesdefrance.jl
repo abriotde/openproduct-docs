@@ -50,19 +50,27 @@ function get_from_xpath(xpath::Selector, text::Gumbo.HTMLElement)
 	end
 	missing
 end
-function parse_marquesdefrance_get_website(url::String)
-	println("parse_marquesdefrance_get_website(",url,");")
-	tmpfile = "parse_marquesdefrance_get_website.html"
+function parse_marquesdefrance_marque(url::String)::Dict{Symbol, Union{String,Missing}}
+	println("parse_marquesdefrance_marque(",url,");")
+	tmpfile = "parse_marquesdefrance_marque.html"
 	# println("Download ", url); download(url, tmpfile); println("Download done")
 	# datas = read(tmpfile, String); html = Gumbo.parsehtml(datas)
 	response = HTTP.get(url); html = response.body |> String |> Gumbo.parsehtml
 	elem = get_from_xpath(sel"a[title='Voir le site officiel']", html.root)
 	# elem = get_from_xpath(sel".py-3 > div:nth-child(2) > div:nth-child(1) > a:nth-child(1)", html.root)
-	if ismissing(elem)
-		elem
-	else
-		Gumbo.getattr(elem, "href")
+	website = missing
+	if !ismissing(elem)
+		website = Gumbo.getattr(elem, "href")
 	end
+	elem = get_from_xpath(sel"p.fs-4", html.root)
+	description = missing
+	if !ismissing(elem)
+		description = Gumbo.text(elem)
+	end
+	Dict{Symbol, Union{String,Missing}}(
+		:website => website,
+		:description => description
+	)
 end
 #=
 
@@ -102,14 +110,21 @@ function parse_marquesdefrance_atelier(url::String)
 		lat, lon , score, postCode, city, address = OpenProduct.getXYFromAddress2(addressQuery)
 	end
 	shortDescription = ""
-	sep = "Producteur pour les marque : '"
+	sep = "Producteur pour les marques : '"
 	for value in eachmatch(sel"a.listing-card", html.root)
 		shortDescription *= sep*Gumbo.getattr(value, "title")
 		sep = "', '"
 		brand_url = Gumbo.getattr(value, "href")
-		website_0 = parse_marquesdefrance_get_website(brand_url)
+		marque = parse_marquesdefrance_marque(brand_url)
+		website_0=marque[:website]
 		if !ismissing(website_0)
 			push!(website, website_0)
+			println(" ==> Find a website : ",website,".")
+		end
+		description = marque[:description]
+		if ismissing(text) && !ismissing(description)
+			text = description
+			println(" ==> Find a description : ",description,".")
 		end
 	end
 	if shortDescription!=""
