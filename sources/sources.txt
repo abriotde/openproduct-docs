@@ -16,6 +16,7 @@ __ TODO __
 	> https://www.fraisetlocal.fr/api/explore/v2.1/catalog/datasets/flux-toutes-plateformes/records/800be6c222faf23e8c7037a02167c526b5274456/
 * parse_amap44.jl
 
+* www.mangeons-local.bzh
 * https://app.cagette.net/
 * https://www.apam-amap.org/visitez-nos-fermes
 * https://divinebox.fr/categorie-produit/produits-monastiques/ onvousecoute@divinebox.fr
@@ -33,7 +34,7 @@ __ TODO __
 * https://agriculture.gouv.fr/la-plateforme-fraisetlocalfr-pour-trouver-des-produits-en-vente-directe-pres-de-chez-vous : https://www.fraisetlocal.fr/
 * Lunii qui a relocalisé en France sa "fabrique à histoires" à Bayonne.
 * https://www.bvbr.org/marche-ambulant
-* www.mangeons-local.bzh
+* https://www.pourdebon.com
 
 * AMAP
 * https://www.open-atlas.org/

@@ -3,12 +3,13 @@ import LibPQ
 using Memoize
 
 ENV="dev"
-conffile = "../.env.production"
-if isfile(conffile)
+ENV_FILE = "../.env.production"
+if isfile(ENV_FILE)
 	println("Production environment")
 	ENV="prod"
 else
-	println("Development environment")
+	println("Development environment/")
+	ENV_FILE = "../.env.local"
 end
 
 CURDIR=pwd()
@@ -18,5 +19,10 @@ if ENV=="dev"
 end
 
 include(ROOT_PATH*"/../OpenProduct.jl/src/OpenProduct.jl")
+# "../../openproduct-web-svelte4/.env.local"
+
+
+
 using .OpenProduct
 # OpenProduct.GetConnection() = get_connection()
+

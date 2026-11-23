@@ -1,136 +1,178 @@
 #!/usr/local/bin/julia
-using ArgParse
-import MySQL, DBInterface, HTTP, Gumbo, JSON, URIs
-using Cascadia
-DEBUG = false
+#=
+	Check SIRET numbers of producers with the official free API
+	https://recherche-entreprises.api.gouv.fr (no token needed, max 7 requests/second).
 
-# https://www.societe.com/cgi-bin/search?champs=827977281
+	For each producer :
+	 - siret_status = 'ok' (establishment active) or 'ko' (closed / not found)
+	 - company_infos = JSON returned by the API
+	 - address, post_code, city, latitude, longitude : filled ONLY when empty/invalid in DB
+	   (nothing existing is overwritten)
+
+	Default = dry run (nothing written). Add --apply to update the DB.
+
+	Usage:
+		julia testSiret.jl [--apply] [--limit 100] [--id 123] [--recheck]
+=#
+using ArgParse
+import HTTP, JSON, DBInterface, LibPQ
 
 include("connect.jl")
 
-API_URL="https://api.pappers.fr/v2/"
-API_TOKEN="f31cc367337907d63b68f8c8e5e022c8b41a0572b7043451"
+const API_URL = "https://recherche-entreprises.api.gouv.fr/search"
 
-function geSocieteInfos(firstname::String, lastname::String)
-	url = API_URL*"recherche"*"?api_token="*API_TOKEN*"&q="*lastname*"%20"*firstname
+function parse_commandline()
+	s = ArgParseSettings()
+	@add_arg_table! s begin
+		"--apply"; help = "Write in DB (default: dry run)"; action = :store_true
+		"--limit"; help = "Max number of producers"; arg_type = Int; default = 100
+		"--id"; help = "Only this producer id"; arg_type = Int; default = 0
+		"--recheck"; help = "Also re-check producers whose siret_status is already set"; action = :store_true
+		"--out"; help = "CSV report"; default = "testSiret.csv"
+	end
+	parse_args(s)
 end
+
+# "LE FOSSE RAFFRAY" => "Le Fosse Raffray"
+const SMALL_WORDS = Set(["de", "du", "des", "la", "le", "les", "sur", "sous", "en", "et", "au", "aux", "l", "d"])
+function prettify(s::AbstractString)
+	words = split(lowercase(strip(s)), r"\s+")
+	join([(i > 1 && w in SMALL_WORDS) ? w : titlecase(w) for (i, w) in enumerate(words)], " ")
+end
+
 #=
+	@return (status, info)
+		status : :ok, :closed, :notfound, :error, :invalid
+		info   : Dict (API result) or nothing
 =#
-function geSiretInfos(siret::String)
-	len = length(siret)
-	if len>9
-		siren = siret[1:9]
-	elseif len==9
-		siren = siret
-	else
-		println("Error : Siret=",siret," is invalid : to short.")
-		return ["","","",""]
+function getSiretInfos(siret::AbstractString)
+	siret = filter(isdigit, siret)
+	if length(siret) != 14 && length(siret) != 9
+		return :invalid, nothing
 	end
-	tmpfile = "./societe.html"
-	url = API_URL*"entreprise"*"?api_token="*API_TOKEN*"&siren="*siren
-	println("Url:",url)
-	jsonStr = ""
-	try
-		# download(url,tmpfile); 
-		jsonStr = read(tmpfile, String);
-	catch err
-		println("ERROR : fail download(",url,") : ",err)
-		return [missing, string(err)]
-	end
-	#= response = HTTP.get(url, timeout=30, status_exception=false)
-	if response.status!=200
-		if response.status==404
-			println("=> ",response.status, "; URL:",url)
-			return [missing, "{'ERROR':"*string(response.status)*"}"]
-		else
-			println("=> ",response.status, "; URL:",url)
-			exit(0)
+	for attempt in 1:3
+		r = try
+			HTTP.get(API_URL*"?q="*siret*"&page=1&per_page=1", request_timeout=30, connect_timeout=15, status_exception=false)
+		catch err
+			println("  ERROR HTTP : ", err); return :error, nothing
 		end
-	end
-	jsonStr = response.body |> String
-	=#
-	datas = JSON.parse(jsonStr)
-	producer = OpenProduct.OpenProductProducer()
-    producer.startdate = OpenProduct.getKey(datas,["date_creation"], "")
-    enddate = OpenProduct.getKey(datas,["date_cessation"], "")
-    entreprise_cessee = OpenProduct.getKey(datas,["entreprise_cessee"])
-	if enddate!==nothing || entreprise_cessee
-		println("No siret=",siret," : ", producer.enddate,"; ",entreprise_cessee)
-		producer.enddate = enddate
-	end
-	producer.name = OpenProduct.getKey(datas, ["nom_entreprise", "denomination"], "")
-	# Get address
-	buildings = OpenProduct.getKey(datas, ["etablissements"], "")
-	for building in buildings
-		address = OpenProduct.getKey(building, ["adresse_ligne_1"], "")
-		v = OpenProduct.getKey(building,["adresse_ligne_2"], "")
-		if v!==nothing
-			address *= v
+		if r.status == 429  # rate limit
+			sleep(2attempt); continue
+		elseif r.status == 400 || r.status == 404
+			return :notfound, nothing
+		elseif r.status != 200
+			println("  ERROR HTTP status ", r.status); return :error, nothing
 		end
-		producer.address = address
-		producer.postCode = parse(Int32, building["code_postal"])
-		producer.city = building["ville"]
-		producer.lat = building["latitude"]
-		producer.lon = building["longitude"]
-		producer.name = OpenProduct.getKey(building, ["enseigne","nom_commercial"], producer.name)
-	end
-	# Get firstname/lastname
-	people = OpenProduct.getKey(datas,["representants"], [])
-	for man in people
-		if man["qualite"]=="Gérant"
-			producer.lastname = man["nom"]
-			producer.firstname = man["prenom"]
-		end
-	end
-	producer.text = OpenProduct.getKey(datas, ["objet_social"], "")
-	for d in OpenProduct.getKey(datas, ["conventions_collectives"], [])
-		producer.shortDescription = d["nom"]
-	end
-	producer.score = 0.9
-	[producer, jsonStr]
-end
-function updateWebsiteStatus(id, websiteStatus)
-	sql2 = "UPDATE producer SET websiteStatus='"*websiteStatus*"' WHERE id="*string(id)
-	println("SQL:",sql2,";")
-	# DBInterface.execute(dbConnection, sql2)
-end
-function testSirets()
-	sql = """SELECT *
-			FROM producer 
-			WHERE siret IS NOT NULL AND siret NOT IN ('','0')
-				AND siretStatus is NULL
-				AND status!='hs'
-				-- AND  (sendEmail IS NULL OR sendEmail='wrongEmail')
-				-- AND websiteStatus in ('unknown','ConnectionError')
-			ORDER BY ID
-			LIMIT 100
-		"""
-	res = DBInterface.execute(dbConnection, sql)
-	for params in res
-		id = params[:id]
-		name = params[:name]
-		siret = params[:siret]
-		producer, jsonStr = geSiretInfos(siret)
-		println(" - ", name, " : ", producer)
-		if producer===missing
-			siretStatus = "ko"
-		else
-			if producer.enddate==""
-				siretStatus = "ok"
-			else
-				siretStatus = "ko"
+		results = JSON.parse(String(r.body))["results"]
+		isempty(results) && return :notfound, nothing
+		company = results[1]
+		# Find the establishment (the one given by siret, else the headquarters)
+		building = company["siege"]
+		if length(siret) == 14
+			for b in get(company, "matching_etablissements", [])
+				if b["siret"] == siret; building = b; end
 			end
-			producerDB = Dict(propertynames(params) .=> values(params))
-			OpenProduct.update(producerDB, producer)
+			if get(building, "siret", "") != siret
+				return :notfound, nothing   # siren found but not this establishment
+			end
 		end
-		sql = "UPDATE producer SET siretStatus='"*siretStatus*"', companyInfos=\""*MySQL.escape(dbConnection, jsonStr)*"\" WHERE id="*string(id)
-		println("SQL:",sql,";")
-		println(" - ", name, " : ", producer," : ", siretStatus)
-		# res2 = DBInterface.execute(dbConnection, sql)
+		info = Dict{String,Any}("company" => company, "building" => building)
+		closed = get(company, "etat_administratif", "A") != "A" || get(building, "etat_administratif", "A") != "A"
+		return (closed ? :closed : :ok), info
 	end
+	:error, nothing
+end
+
+function buildAddress(b)
+	street = join(filter(!isempty, [
+		string(something(get(b, "numero_voie", nothing), "")),
+		string(something(get(b, "indice_repetition", nothing), "")),
+		string(something(get(b, "type_voie", nothing), "")),
+		string(something(get(b, "libelle_voie", nothing), ""))]), " ")
+	complement = string(something(get(b, "complement_adresse", nothing), ""))
+	parts = filter(!isempty, [prettify(complement), prettify(street)])
+	isempty(parts) && return ""   # no street (e.g. address not public) : useless
+	join(parts, ", ")*", "*string(b["code_postal"])*" "*prettify(string(b["libelle_commune"]))
+end
+
+function testSirets()
+	args = parse_commandline()
+	apply = args["apply"]
+	println(apply ? "MODE: APPLY (DB will be updated)" : "MODE: DRY RUN (use --apply to update DB)")
+	db = OpenProduct.get_connection(ROOT_PATH)
+
+	where_id = args["id"] > 0 ? "AND id = $(args["id"])" : ""
+	where_status = args["recheck"] ? "" : "AND (siret_status IS NULL OR siret_status = 'unknown')"
+	sql = """SELECT id, company_name, siret_number, post_code,
+				coalesce(address,'') AS address, coalesce(city,'') AS city,
+				latitude, longitude
+			FROM producers
+			WHERE siret_number IS NOT NULL AND siret_number NOT IN ('','0')
+				AND status NOT IN ('hs','hors-sujet')
+				$where_status $where_id
+			ORDER BY id LIMIT \$1"""
+	rows = collect(DBInterface.execute(db, sql, [args["limit"]]))
+	println(length(rows), " producers to process")
+
+	report = open(args["out"], "w")
+	println(report, "id;name;siret;siret_status;field;value")
+	nbUpd = 0
+	counts = Dict{Symbol,Int}()
+	for row in rows
+		sleep(0.2)   # API limit : 7 requests/second
+		status, info = getSiretInfos(row.siret_number)
+		counts[status] = get(counts, status, 0) + 1
+		status == :error && continue   # transient problem : leave DB untouched
+		siretStatus = status == :ok ? "ok" : "ko"
+		name = replace(row.company_name, ";" => ",")
+		println("#", row.id, " ", row.company_name, " (", row.siret_number, ") => ", status)
+		println(report, row.id, ";", name, ";", row.siret_number, ";", siretStatus, ";;")
+
+		sets = String[]; vals = Any[]
+		function addField(field, val, guard)
+			println("    ", field, " = ", val)
+			println(report, row.id, ";", name, ";", row.siret_number, ";", siretStatus, ";", field, ";", replace(string(val), ";" => ","))
+			push!(vals, val)
+			# Only overwrite if still empty/invalid in DB
+			push!(sets, field*" = CASE WHEN "*guard*" THEN \$"*string(length(vals))*" ELSE "*field*" END")
+		end
+
+		if !isnothing(info)
+			b = info["building"]
+			if row.address == "" && !isnothing(get(b, "code_postal", nothing))
+				addr = buildAddress(b)
+				addr != "" && addField("address", addr, "coalesce(address,'')=''")
+			end
+			if (ismissing(row.post_code) || row.post_code < 1000 || row.post_code > 100000) && !isnothing(get(b, "code_postal", nothing))
+				addField("post_code", parse(Int, b["code_postal"]), "(coalesce(post_code,0)<1000 OR post_code>100000)")
+			end
+			if row.city == "" && !isnothing(get(b, "libelle_commune", nothing))
+				addField("city", prettify(b["libelle_commune"]), "coalesce(city,'')=''")
+			end
+			lat = tryparse(Float64, string(something(get(b, "latitude", nothing), "")))
+			lon = tryparse(Float64, string(something(get(b, "longitude", nothing), "")))
+			if (ismissing(row.latitude) || row.latitude == 0 || ismissing(row.longitude) || row.longitude == 0) && !isnothing(lat) && !isnothing(lon)
+				addField("latitude", lat, "coalesce(latitude,0)=0")
+				addField("longitude", lon, "coalesce(longitude,0)=0")
+			end
+		end
+
+		if apply
+			# siret_status / company_infos are only set when siret_status is not yet decided
+			infosJson = isnothing(info) ? "{}" : JSON.json(Dict(
+				k => v for (k, v) in info["company"] if k != "complements" && k != "finances"))
+			push!(vals, siretStatus); push!(sets, "siret_status = \$"*string(length(vals))*"::public.enumstatus")
+			push!(vals, infosJson);   push!(sets, "company_infos = \$"*string(length(vals)))
+			push!(vals, row.id)
+			sqlUpd = "UPDATE producers SET "*join(sets, ", ")*" WHERE id = \$"*string(length(vals))
+			DBInterface.execute(db, sqlUpd, vals)
+			nbUpd += 1
+		end
+	end
+	close(report)
+	println("Results : ", counts)
+	println(apply ? "$nbUpd producers updated." : "Dry run: nothing written.", " Report: ", args["out"])
+	DBInterface.close!(db)
 end
 
 testSirets()
-
-
-DBInterface.close!(dbConnection)

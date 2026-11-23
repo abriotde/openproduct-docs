@@ -7,35 +7,12 @@
 import SMTPClient, Random, DBInterface, OteraEngine, TOML
 using Dates
 
-ENV="dev"
-conffile = "../.env.production"
-if isfile(conffile)
-	println("Production environment")
-	ENV="prod"
-else
-	println("Development environment")
-end
+include("connect.jl")
 
-
-CURDIR=pwd()
-include_path = ".."
-if ENV=="dev"
-	include_path = "../../openproduct-web-svelte4"
-end
-include(include_path*"/scripts/connect.jl")
-dbConnection = get_connection(include_path)
-
-if ENV=="dev"
-	conffile = include_path*"/.env.local"
-else
-	conffile = include_path*"/.env.production"
-end
-println("Use configuration file : ", conffile)
-conf = TOML.parsefile(conffile)
-SMTP_HOST = conf["SMTP_HOST"]
-SMTP_PORT = conf["SMTP_PORT"]
-SMTP_PASS = conf["SMTP_PASS"]
-SMTP_USER = conf["SMTP_USER"]
+SMTP_HOST = get_env_value("SMTP_HOST")
+SMTP_PORT = get_env_value("SMTP_PORT")
+SMTP_PASS = get_env_value("SMTP_PASS")
+SMTP_USER = get_env_value("SMTP_USER")
 
 regexMailStart = Regex("^From - ")
 regexHeaderLine = Regex("^([a-zA-Z0-9-]+): (.*)")

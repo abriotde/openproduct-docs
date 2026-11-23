@@ -1,7 +1,6 @@
 #!/bin/env julia
 
-#########  #############
-# TODO : Get number of pages per regions.
+# Exp : ./load_csv.jl ~/Téléchargements/entreprises_resultats2.csv
 
 
 import DBInterface, CSV
@@ -66,6 +65,7 @@ end
 function load_producer(line::DataFrameRow)::Bool
 	# println("load_producer(",line,");")
 	line2 = NamedTuple(line)
+	isInsert = true
 	# Identity
 	company_name = get(line2, :company_name, missing)
 	if ismissing(company_name)
@@ -76,10 +76,7 @@ function load_producer(line::DataFrameRow)::Bool
 	lastname = get(line2, :lastname, "")
 	sourcekey = imageurl = missing
 	imageurl = missing
-	tag = get(line2, :tag, 0)
-	if ismissing(tag)
-		tag=0
-	end
+	tag = get(line2, :tag, missing)
 	# Position
 	address = get(line2, :address, missing)
 	postal_code = get(line2, :postal_code, missing)
@@ -97,10 +94,10 @@ function load_producer(line::DataFrameRow)::Bool
 	end
 	if ismissing(address) || ismissing(postal_code) || ismissing(city) ||
 			ismissing(latitude) || ismissing(longitude)
-		println("ERROR : ",company_name," : Can not accept producer without positionnal informations \
+		println("WARNING : ",company_name," : Can not accept producer without positionnal informations \
 			 (latitude=",latitude,", longitude=",longitude,
 			 " , postal_code=",postal_code,", city=",city,", address=",address,")")
-		return false
+		isInsert = false
 	end
 	# Contact
 	email = get(line2, :email, missing)
@@ -114,10 +111,10 @@ function load_producer(line::DataFrameRow)::Bool
 	# Activity
 	description = get(line2, :description, missing)
 	shortDescription = get(line2, :category, missing)
-	categories = "I"
+	categories = missing
 	if ismissing(shortDescription) || ismissing(description)
-		println("ERROR : ",company_name," : No required field 'description' (",description,") or 'category' (",shortDescription,")")
-		return false
+		println("WARNING : ",company_name," : No required field 'description' (",description,") or 'category' (",shortDescription,")")
+		isInsert = false
 	end
 	# Dates
 	dateformater = dateformat"y-m-dTH:M:S"
@@ -131,13 +128,24 @@ function load_producer(line::DataFrameRow)::Bool
 		startdate, missing, lastUpdateDate, tag
 	)
 	# println(producer)
-	producer_id = insertOnDuplicateUpdate(dbConnection, producer)
-	if producer_id==1 # It was an insert, relaunch to update and get Id
+	producer_id = 0
+	if isInsert
 		producer_id = insertOnDuplicateUpdate(dbConnection, producer)
+		if producer_id==1 # It was an insert, relaunch to update and get Id
+			producer_id = insertOnDuplicateUpdate(dbConnection, producer)
+		end
+	else
+		producerDB = search(dbConnection, producer)
+		# println("insertOnDuplicateUpdate(forceInsert=",forceInsert,", forceUpdate=",forceUpdate,")")
+		if producerDB!=nothing
+			producer_id = producerDB[:id]
+			println("Found a matching producer : ", producerDB)
+			OpenProduct.update(dbConnection, producerDB, producer)
+		end
 	end
 	println("Producer ",company_name," (n°", producer_id,")")
 	production = get(line2, :production, missing)
-	if producer_id>0 && !ismissing(production)
+	if producer_id>0 && !ismissing(production) && producer_id>0 && !ismissing(production)
 		add_product(dbConnection, producer_id, production)
 	end
 	true
@@ -196,6 +204,7 @@ function load_csv(filepath)
 	rename!(df, colnames)
 	for line in eachrow(df)
 		try
+			println(line)
 			load_producer(line)
 		catch e
 			println("ERROR : for producer ",line,"; ",e,"")

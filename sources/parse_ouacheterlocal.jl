@@ -12,24 +12,6 @@ using Cascadia
 
 include("connect.jl")
 
-ENV="dev"
-conffile = "../.env.production"
-if isfile(conffile)
-	println("Production environment")
-	ENV="prod"
-else
-	println("Development environment")
-end
-
-CURDIR=pwd()
-include_path = ".."
-if ENV=="dev"
-	include_path = "../../openproduct-web-svelte4"
-end
-include(include_path*"/scripts/connect.jl")
-dbConnection = get_connection(include_path)
-
-
 function parse_commandline()
 	s = ArgParseSettings()
 	@add_arg_table s begin
