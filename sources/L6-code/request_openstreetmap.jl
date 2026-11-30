@@ -18,7 +18,7 @@ function queryOpenStreetMap()
 	try
 		if(DEBUG); println("queryOpenStreetMap()"); end
 		tmpfile = "./request_openstreetmap.json"
-		if false
+		if true
 			adressAPIurl = "https://overpass-api.de/api/interpreter"
 			query = """//search:“shop=farm in France”
 			[out:json][timeout:25];

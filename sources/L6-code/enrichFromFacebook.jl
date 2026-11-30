@@ -47,8 +47,8 @@ function get_env_value(key)
 		value = env[key]
 	end
 	if ismissing(value) || value==""
-		global ENV_FILE
-		conf = TOML.parsefile(ENV_FILE)
+		global OP_ENV_FILE
+		conf = TOML.parsefile(OP_ENV_FILE)
 		if haskey(conf, key)
 			value = conf[key]
 		end
@@ -57,11 +57,11 @@ function get_env_value(key)
 end
 
 function getToken()
-	# NB : connect.jl defines its own global ENV ("dev"/"prod"), so use Base.ENV
+	# NB : connect.jl defines OP_ENV ("dev"/"prod"), Base.ENV holds the environment variables
 	env = Base.ENV
 	token = get_env_value("FACEBOOK_CLIENT_TOKEN")
 	if !ismissing(token)
-		println("Use FACEBOOK_CLIENT_TOKEN")
+		println("Use FACEBOOK_CLIENT_TOKEN", token)
 		return token
 	else
 		id = get_env_value("FACEBOOK_CLIENT_ID")

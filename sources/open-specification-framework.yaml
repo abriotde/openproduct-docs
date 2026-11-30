@@ -1,0 +1,18 @@
+osf: 0.0.2
+project: OPS                     # OpenProduct Sources (data import / enrichment scripts)
+levels:
+  L1: L1-general
+  L2: L2-functional
+  L3: L3-architectural
+  L4: L4-detailed
+  L5: L5-test
+targets:
+  - id: julia
+    path: L6-code
+    test: L5-test/run_dryrun.sh
+    language: Julia
+    platforms: [linux]
+    # No build step. Test: L5-test/run_dryrun.sh (dry-run of every importer).
+    # Scripts are run one by one: `julia L6-code/parse_cagette.jl --dry-run --limit 5`
+
+

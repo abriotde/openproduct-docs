@@ -46,6 +46,8 @@ __ TODO __
 * https://www.amap-hdf.org/amap-rejoindre/
 * wget : Get "mailto:" https://amapreseau-mp.org/liste-amap-midi-pyrenees
 * https://www.reseau-amap-hn.com/amap
+* https://coopdescommuns.org/fr/ - closed DB
+* [OpenFoodFrance](https://ofnfrance.org/) - open-source
 
 Bonjour,
 
@@ -55,3 +57,16 @@ Cordialement,
 Albéric de la Crochais pour OpenProduct.
 courriel : openproduct.fr@gmail.com
 tel : 06 27 23 98 99
+
+# Utils
+
+* + https://annuaire.agencebio.org/
+* - https://www.inao.gouv.fr/
+* https://www.originefrancegarantie.fr/annuaire
+* SIRENE or Recherche d'entreprises by NAF code. 
+* openstreetmap
+
+# Partenariats?
+
+* AssoFresco : contact@dubeaudubondubonheur.com (Portugal)
+
