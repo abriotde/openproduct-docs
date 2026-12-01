@@ -60,7 +60,7 @@ ENR --> SRC : producer sites
 | OPS-C-003 | Geocoding & utils | BAN forward/reverse geocoding, phone normalisation, web-site status | library `utils.jl` |
 | OPS-C-004 | Source importers | One script per source (OPS-F-006 to OPS-F-008) | see list below |
 | OPS-C-005 | CSV loader | OPS-F-009 | `load_csv.jl` |
-| OPS-C-006 | Enrichers & checkers | OPS-F-010 to OPS-F-013 | `enrichFromFacebook.jl`, `enrichFromWebsites.jl`, `testSiret.jl`, `testWebSites.jl` |
+| OPS-C-006 | Enrichers & checkers | OPS-F-010 to OPS-F-013 | `enrichFromFacebook.jl`, `enrichFromWebsites.jl`, `checkProducersFromSiret.jl`, `checkProducersFromWebSites.jl`, `checkProducers.jl` (runs both checks) |
 | OPS-C-007 | URL list builder | Collect atelier URLs of marques-de-france.fr with a headless browser | `parse_marquesdefrance.py` |
 | OPS-C-008 | GoGoCarto client | Query a GoGoCarto map (`<id>.gogocarto.fr`) and map its elements | library `gogocarto.jl`, `request_gogocarto.jl`, `parse_gogocarto.jl`, `parse_ouacheterlocal.jl` |
 | OPS-C-010 | Importer common module | Options, lazy DB connection, HTTP get, import loop with dry-run (OPS-D-014) | `common.jl` |

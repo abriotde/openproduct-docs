@@ -16,7 +16,7 @@ verifies: [OPS-L2-FRD-001, OPS-L4-SDD-001]
 **None.** No test file, test runner, CI configuration or `Project.toml` test target exists in this
 folder or in `OpenProduct.jl`. Origin: OBSERVED.
 
-`testSiret.jl` and `testWebSites.jl` are **operational scripts** (checks on production data, OPS-F-012,
+`checkProducersFromSiret.jl` and `checkProducersFromWebSites.jl` are **operational scripts** (checks on production data, OPS-F-012,
 OPS-F-013), not tests, although they are named like tests.
 
 ## Test strategy (DOCUMENTED, `notes.txt`)
@@ -35,7 +35,7 @@ line `<n>/<m> producers.` is printed, and the database is untouched. Verifies OP
 | Means | Verifies | Notes |
 | - | - | - |
 | `--dry-run` of `parse_cagette.jl`, `parse_mangeonslocal.jl` | OPS-F-006, OPS-F-007, OPS-D-007, OPS-D-008 | prints producers, writes nothing; needs network and a database connection at start |
-| default dry run + CSV report of `enrichFromFacebook.jl`, `enrichFromWebsites.jl`, `testSiret.jl` | OPS-F-010 to OPS-F-012, OPS-D-013 | reads the database and the network |
+| default dry run + CSV report of `enrichFromFacebook.jl`, `enrichFromWebsites.jl`, `checkProducersFromSiret.jl` | OPS-F-010 to OPS-F-012, OPS-D-013 | reads the database and the network |
 | `enrichFromFacebook.jl --check` | Facebook credentials/access only | exit code 0/1 |
 | commented sample calls at the bottom of `parse_cagette.jl` (`parse_cagette_group(19572)`, `parse_cagette_vendor("zitoun")`) and `parse_mangeonslocal.jl` | single page parsing | not executed |
 

@@ -1,4 +1,4 @@
-#!/usr/local/bin/julia
+#!/usr/bin/env julia
 ######### https://www.magasin-de-producteurs.fr #############
 # The list page gives every shop, one page per shop with description, products (pictos),
 # address, phone and web site.

@@ -1,4 +1,4 @@
-#!/usr/local/bin/julia
+#!/usr/bin/env julia
 
 ######### Entreprises du patrimoine vivant (EPV) #############
 # Open data CSV, one line per company with the position of its establishment :

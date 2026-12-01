@@ -1,4 +1,4 @@
-#!/usr/local/bin/julia
+#!/usr/bin/env julia
 using ArgParse
 
 ######### https://app.cagette.net ##############

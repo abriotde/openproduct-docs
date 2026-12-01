@@ -1,4 +1,4 @@
-#!/usr/local/bin/julia
+#!/usr/bin/env julia
 #=
 	Complete producers having a Facebook page (website_1 or website_2) with the official Graph API.
 	ONLY EMPTY fields in DB are filled (nothing is ever overwritten).

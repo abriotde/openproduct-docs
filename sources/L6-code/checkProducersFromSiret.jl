@@ -1,4 +1,4 @@
-#!/usr/local/bin/julia
+#!/usr/bin/env julia
 #=
 	Check SIRET numbers of producers with the official free API
 	https://recherche-entreprises.api.gouv.fr (no token needed, max 7 requests/second).
@@ -6,31 +6,40 @@
 	For each producer :
 	 - siret_status = 'ok' (establishment active) or 'ko' (closed / not found)
 	 - company_infos = JSON returned by the API
+	 - status = 'hs' when the company is closed (not when it is merely not found)
 	 - address, post_code, city, latitude, longitude : filled ONLY when empty/invalid in DB
 	   (nothing existing is overwritten)
 
 	Default = dry run (nothing written). Add --apply to update the DB.
 
 	Usage:
-		julia testSiret.jl [--apply] [--limit 100] [--id 123] [--recheck]
+		julia checkProducersFromSiret.jl [--apply] [--limit 100] [--id 123] [--recheck] [--reinit]
+
+	As a library (see checkProducers.jl): include this file, then call
+		CheckProducersFromSiret.checkSirets(db, args)
+	with an open connection and the options of parse_commandline (Dict). Nothing runs on include.
 =#
+# Bootstrap once per process: connect.jl defines OpenProduct, ROOT_PATH ... in Main.
+isdefined(Main, :OpenProduct) || include("connect.jl")
+
+module CheckProducersFromSiret
 using ArgParse
 import HTTP, JSON, DBInterface, LibPQ
-
-include("connect.jl")
+import ..OpenProduct
 
 const API_URL = "https://recherche-entreprises.api.gouv.fr/search"
 
-function parse_commandline()
+function parse_commandline(argv=ARGS)
 	s = ArgParseSettings()
 	@add_arg_table! s begin
 		"--apply"; help = "Write in DB (default: dry run)"; action = :store_true
 		"--limit"; help = "Max number of producers"; arg_type = Int; default = 100
 		"--id"; help = "Only this producer id"; arg_type = Int; default = 0
 		"--recheck"; help = "Also re-check producers whose siret_status is already set"; action = :store_true
-		"--out"; help = "CSV report"; default = "testSiret.csv"
+		"--reinit"; help = "Set siret_status to NULL for all producers with a siret, then exit (dry run unless --apply)"; action = :store_true
+		"--out"; help = "CSV report"; default = "checkProducersFromSiret.csv"
 	end
-	parse_args(s)
+	parse_args(argv, s)
 end
 
 # "LE FOSSE RAFFRAY" => "Le Fosse Raffray"
@@ -95,13 +104,25 @@ function buildAddress(b)
 	join(parts, ", ")*", "*string(b["code_postal"])*" "*prettify(string(b["libelle_commune"]))
 end
 
-function testSirets()
-	args = parse_commandline()
+# args: Dict with the keys of parse_commandline ("apply", "limit", "id", "recheck", "reinit", "out").
+# The connection is opened and closed by the caller.
+function checkSirets(db, args)
 	apply = args["apply"]
 	println(apply ? "MODE: APPLY (DB will be updated)" : "MODE: DRY RUN (use --apply to update DB)")
-	db = OpenProduct.get_connection(ROOT_PATH)
 
 	where_id = args["id"] > 0 ? "AND id = $(args["id"])" : ""
+	if args["reinit"]
+		where_siret = """siret_number IS NOT NULL AND siret_number NOT IN ('','0')
+				AND status NOT IN ('hs','hors-sujet') $where_id"""
+		if apply
+			res = DBInterface.execute(db, "UPDATE producers SET siret_status = NULL WHERE "*where_siret)
+			println(LibPQ.num_affected_rows(res), " producers: siret_status set to NULL.")
+		else
+			n = first(DBInterface.execute(db, "SELECT count(*) AS n FROM producers WHERE "*where_siret)).n
+			println("Dry run: ", n, " producers would get siret_status = NULL.")
+		end
+		return
+	end
 	where_status = args["recheck"] ? "" : "AND (siret_status IS NULL OR siret_status = 'unknown')"
 	sql = """SELECT id, company_name, siret_number, post_code,
 				coalesce(address,'') AS address, coalesce(city,'') AS city,
@@ -157,7 +178,15 @@ function testSirets()
 			end
 		end
 
+		if status == :closed
+			println("    status = hs (company closed)")
+			println(report, row.id, ";", name, ";", row.siret_number, ";", siretStatus, ";status;hs")
+		end
+
 		if apply
+			if status == :closed
+				push!(sets, "status = 'hs'::public.enumproducerstatus")
+			end
 			# siret_status / company_infos are only set when siret_status is not yet decided
 			infosJson = isnothing(info) ? "{}" : JSON.json(Dict(
 				k => v for (k, v) in info["company"] if k != "complements" && k != "finances"))
@@ -172,7 +201,21 @@ function testSirets()
 	close(report)
 	println("Results : ", counts)
 	println(apply ? "$nbUpd producers updated." : "Dry run: nothing written.", " Report: ", args["out"])
-	DBInterface.close!(db)
 end
 
-testSirets()
+function main(argv=ARGS)
+	args = parse_commandline(argv)
+	db = OpenProduct.get_connection(Main.ROOT_PATH)
+	try
+		checkSirets(db, args)
+	finally
+		DBInterface.close!(db)
+	end
+end
+
+end # module CheckProducersFromSiret
+
+# Run only when started as a script, not when included by checkProducers.jl.
+if abspath(PROGRAM_FILE) == @__FILE__
+	CheckProducersFromSiret.main(ARGS)
+end

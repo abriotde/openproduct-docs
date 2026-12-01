@@ -1,4 +1,4 @@
-#!/usr/local/bin/julia
+#!/usr/bin/env julia
 using ArgParse
 import HTTP, JSON, URIs
 using Cascadia

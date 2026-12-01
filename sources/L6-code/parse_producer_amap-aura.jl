@@ -1,4 +1,4 @@
-#!/usr/local/bin/julia --startup=no
+#!/usr/bin/env -S julia --startup=no
 
 ######### https://amap-aura.org : AMAP of Auvergne-Rhone-Alpes (geoJSON) #############
 

@@ -117,12 +117,13 @@ Options `--apply`, `--limit` (50000), `--id`, `--status`, `--out`.
 Origin: DOCUMENTED (header) + OBSERVED. For producers with a SIRET (14 digits; 9-digit SIREN accepted),
 query `recherche-entreprises.api.gouv.fr`; set `siret_status` to `ok` (active establishment) or `ko`
 (closed or not found) and store the API answer in `company_infos`; fill empty/invalid address, postcode, city, coordinates.
-By default only producers with an undecided status; `--recheck` for all. Options `--apply`, `--limit` (100), `--id`, `--out`.
+A closed company also sets the producer `status` to `hs`. By default only producers with an undecided status; `--recheck` for all. Options `--apply`, `--limit` (100), `--id`, `--out`. `--reinit` sets `siret_status` to NULL for every producer with a siret (not `hs`/`hors-sujet`) and exits without checking anything; dry run unless `--apply`.
 Transient API errors leave the database untouched.
 
 ### OPS-F-013 — Web-site status check
 Origin: OBSERVED. For producers with `website_1` and `website_status = unknown`, request the site and
-classify it `ok`, `400`, `ko`, `ConnectionError` (L4 OPS-D-010). A URL without scheme is retried with `https://` and, if it works, rewritten.
+classify it `ok`, `400`, `ko`, `500`, `ConnectionError`, `DnsError`, `TlsError`, `InvalidUrl` (L4 OPS-D-010). Dry run by default, `--apply` writes. Option `--all` checks every producer with a web-site, not only the `unknown` ones. `checkProducers.jl [--apply] [--all]` runs the SIRET check (OPS-F-012) and this one together.
+If `website_1` is not `ok`, `website_2` then `website_3` are tested; the first one that is `ok` is swapped with `website_1` (the old `website_1` takes its place) and the status becomes `ok`. A URL without scheme is retried with `https://` and, if it works, rewritten.
 Current behaviour: the status update is only printed, never executed (OPS-FND-011).
 
 ## Excluded producers

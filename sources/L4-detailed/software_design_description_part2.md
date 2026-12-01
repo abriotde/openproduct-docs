@@ -40,7 +40,7 @@ Realises OPS-F-001, OPS-F-002. Fields, in constructor order, with the database c
 | 24 | tag | int? | tag | bit mask OPS-D-012 |
 
 Other producer columns managed outside these scripts: `id`, `status` (`actif`, `hs`, `to-check`, `unknown`, `hors-sujet`, `non-interesse`),
-`website_status` (`ok`, `ko`, `400`, `500`, `ConnectionError`, `unknown`), `siret_status` (`ok`, `ko`, `unknown`), `company_infos`, `send_email`, `moderation_note`, `closed_at`.
+`website_status` (`ok`, `ko`, `400`, `500`, `ConnectionError`, `DnsError`, `TlsError`, `InvalidUrl`, `unknown`), `siret_status` (`ok`, `ko`, `unknown`), `company_infos`, `send_email`, `moderation_note`, `closed_at`.
 Tests: none.
 
 ## OPS-D-002 — Bootstrap (`connect.jl`)
@@ -183,9 +183,12 @@ Tests: none.
 
 ## OPS-D-010 — Web-site status
 
-Realises OPS-F-013. GET with 30 s time-outs, no status exception: 200 → `ok`; 404 → printed, `unknown`; other 4xx → `400`; 500 or 503 → `ko`; other → printed, `unknown`; connection error → `ConnectionError`;
-URL without scheme → retry with `https://`; if `ok` and a connection is given, `website_1` is rewritten (string-built SQL, OPS-FND-013).
-Current behaviour: status error or unexpected argument error ends the process (`exit(1)`). Tests: none.
+Realises OPS-F-013. GET with 30 s time-outs, no status exception: 200 → `ok`, unless the body contains a soft-404 marker (`SOFT_404_MARKERS`, currently Next.js `NEXT_HTTP_ERROR_FALLBACK;404`, as served by `app.cagette.net` for a missing page) → `400`; any 4xx (404 included) → `400`; 500 or 503 → `ko`; other 5xx → `500`; other → printed, `unknown`;
+DNS failure (`HTTP.DNSError`) → `DnsError`; TLS handshake failure (`HTTP.TLSHandshakeError`, e.g. certificate not valid for host) → `TlsError`; other connection error, time-out or unexpected error → `ConnectionError`;
+URL without scheme → retry with `https://`; if `ok` and a connection is given, `website_1` is rewritten (string-built SQL, OPS-FND-013). Malformed URL (`ArgumentError`, e.g. `https://://host`) → `InvalidUrl`.
+`checkProducersFromWebSites.jl`: when `website_1` is not `ok`, `website_2` then `website_3` are tested (scheme-less → `https://` added, no rewrite by the lib); the first `ok` one is swapped with `website_1` in a single `UPDATE` (`website_n=website_1, website_1=<url>, website_status='ok'`, in this order because MySQL assigns left to right; like `updateWebsiteStatus`, the SQL is printed and only executed with `--apply`; the lib's `website_1` rewrite also only gets a connection with `--apply`, OPS-FND-011). Option `--all` removes the `unknown` filter and skips unchanged statuses.
+`checkProducers.jl [--apply] [--all] [--limit n]` includes `checkProducersFromSiret.jl` and `checkProducersFromWebSites.jl` and calls `CheckProducersFromSiret.checkSirets(db, args)` then `CheckProducersFromWebSites.checkWebSites(db, args)` in the same process, with one shared connection and one load of `connect.jl` (both always run; exit code 1 if one failed). Each check script is a module with `parse_commandline`, a `check…(db, args)` function (connection owned by the caller) and `main`; its CLI only runs when it is the started script (`abspath(PROGRAM_FILE) == @__FILE__`), and `connect.jl` is included only if `Main.OpenProduct` is not yet defined. `--apply` is passed to both; `--all` becomes `--recheck` (SIRET, limit lifted unless `--limit`) and `--all` (web-sites).
+No error ends the process: every failure yields a status other than `unknown`, so the producer is not retested endlessly. Tests: none.
 
 ## OPS-D-011 — Phone normalisation
 
@@ -200,7 +203,7 @@ Library `getPhoneNumber`: keep digits; a `+` triggers replacement of the first t
 
 Realises OPS-F-010 to OPS-F-012, OPS-F-014. Selection SQL excludes `status in ('hs','hors-sujet')`, requires something to fill, orders by id, applies `--limit`.
 Each field is written as `field = CASE WHEN <field is empty/invalid> THEN $n ELSE field END` (Facebook, SIRET) or with a `WHERE … AND coalesce(field,'') IN ('','0')` guard (websites). Empty/invalid: text `''`/NULL, coordinates 0/NULL, postcode `<1000 or >100000`.
-CSV report (separator `;`, `;` in values replaced by `,`): Facebook/websites `id;name;field;value;page|source`; SIRET `id;name;siret;siret_status;field;value`. Default files `enrichFromFacebook.csv`, `enrichFromWebsites.csv`, `testSiret.csv` in the current directory.
+CSV report (separator `;`, `;` in values replaced by `,`): Facebook/websites `id;name;field;value;page|source`; SIRET `id;name;siret;siret_status;field;value`. Default files `enrichFromFacebook.csv`, `enrichFromWebsites.csv`, `checkProducersFromSiret.csv` in the current directory.
 Console summary: `Results : <counts>` then `<n> producers updated.` or `Dry run: nothing written.` and the report path.
 
 **Facebook** (`facebookPageId`): host `facebook.com` / `fb.com`; `/profile.php?id=N` → N; `/p/<name>-<digits≥6>` → digits; `/pages/<name>/<id>` → last segment; first segment in a deny-list (groups, events, share, watch, photo(s), reel(s), story.php, permalink.php, hashtag, marketplace, login, sharer(.php), plugins, tr, dialog) → none; `…-<digits≥8>` → digits; else the first segment.

@@ -1,4 +1,4 @@
-#!/usr/local/bin/julia --startup=no
+#!/usr/bin/env -S julia --startup=no
 
 ######### https://www.amap-bearn.fr : list of the AMAP (PDF) #############
 # The list is a 4-page PDF (2 columns) : https://www.amap-bearn.fr/wp-content/uploads/sites/140/2026/11/liste-AMAP-2026.pdf

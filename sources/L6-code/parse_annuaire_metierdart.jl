@@ -1,4 +1,4 @@
-#!/usr/local/bin/julia
+#!/usr/bin/env julia
 
 ######### Annuaire des métiers d'art, Institut National des Métiers d'Art (INMA) #############
 # https://www.institut-savoirfaire.fr/annuaire  (formerly annuaire.institut-savoirfaire.fr)

@@ -1,4 +1,4 @@
-#!/usr/local/bin/julia
+#!/usr/bin/env julia
 #=
 	Visit website_1 / website_2 of producers and look for phone number, email and address.
 	ONLY EMPTY fields in DB are filled (nothing is ever overwritten).

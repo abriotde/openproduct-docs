@@ -1,4 +1,4 @@
-#!/usr/local/bin/julia --startup=no
+#!/usr/bin/env -S julia --startup=no
 
 ######### https://www.amap44.org : producers of the AMAP of Loire-Atlantique #############
 # The producers are listed in the WordPress sitemap (like parse_cagette.jl) :

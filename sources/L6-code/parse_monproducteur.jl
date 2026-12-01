@@ -1,4 +1,4 @@
-#!/usr/local/bin/julia
+#!/usr/bin/env julia
 ######### https://www.mon-producteur.com #############
 # TODO : Get label, sell products
 
