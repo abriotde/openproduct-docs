@@ -49,7 +49,7 @@ datas = queryOpenStreetMap()
 #=
 	@return OpenProductProducer
 =#
-function getOpenProductProducer(producer::Dict)
+function getOpenProductProducer(producer::AbstractDict)
 	if (!haskey(producer, "lat")) || (!haskey(producer,"lon"))
 		println("ERROR : getOpenProductProducer(",producer,") : No coordinates found.")
 		return false

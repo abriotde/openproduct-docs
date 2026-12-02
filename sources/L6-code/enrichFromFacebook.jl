@@ -122,8 +122,12 @@ prettify(s) = join([(i > 1 && w in SMALL_WORDS) ? w : titlecase(w) for (i, w) in
 =#
 function getPage(token, pageId)
 	r = try
-		HTTP.get(GRAPH_URL*URIs.escapeuri(pageId)*"?fields="*URIs.escapeuri(FIELDS),
-			["Authorization" => "Bearer "*token], request_timeout=30, connect_timeout=15, status_exception=false)
+		url = GRAPH_URL*URIs.escapeuri(pageId)*"?fields="*URIs.escapeuri(FIELDS)
+		println("URL:", url, ", Token:", token)
+		HTTP.get(url,
+			["Authorization" => "Bearer "*token],
+			request_timeout=30, connect_timeout=15,
+			status_exception=false)
 	catch err
 		return :error, string(err)
 	end

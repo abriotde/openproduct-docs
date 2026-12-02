@@ -80,7 +80,7 @@ end
 #### HTTP / flight data
 
 function cagette_get(url::AbstractString)::Union{String, Nothing}
-	response = HTTP.get(url; status_exception=false, readtimeout=30, retries=3)
+	response = HTTP.get(url; status_exception=false, read_idle_timeout=30, retries=3)
 	response.status == 200 ? String(response.body) : nothing
 end
 
@@ -145,7 +145,7 @@ function cagette_json_object(s::String, start::Int)::String
 end
 
 # First JSON object following `marker` (ex: "\"place\":{") in the flight stream.
-function cagette_find_object(flight::String, marker::String)::Union{Dict, Nothing}
+function cagette_find_object(flight::String, marker::String)::Union{AbstractDict, Nothing}
 	r = findfirst(marker, flight)
 	isnothing(r) && return nothing
 	JSON.parse(cagette_json_object(flight, findnext('{', flight, first(r))))

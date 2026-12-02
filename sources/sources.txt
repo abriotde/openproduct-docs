@@ -9,6 +9,8 @@
 * AMAP : Armorique HS, 
 * AMAP : https://www.amap-bearn.fr/wp-content/uploads/sites/69/2018/04/geolocalisationettextes2.csv
 * AMAP : https://amap-aura.org/wp-json/cap/v1/amaps?mode=geoJSON&filter=amap&cp=69,01,73,38,74,15,43,63,03,26,07,42
+* www.mangeons-local.bzh
+* https://app.cagette.net/
 
 __ TODO __
 
@@ -16,8 +18,6 @@ __ TODO __
 	> https://www.fraisetlocal.fr/api/explore/v2.1/catalog/datasets/flux-toutes-plateformes/records/800be6c222faf23e8c7037a02167c526b5274456/
 * parse_amap44.jl
 
-* www.mangeons-local.bzh
-* https://app.cagette.net/
 * https://www.apam-amap.org/visitez-nos-fermes
 * https://divinebox.fr/categorie-produit/produits-monastiques/ onvousecoute@divinebox.fr
 * 02 99 38 95 85

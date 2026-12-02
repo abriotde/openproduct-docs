@@ -28,8 +28,8 @@ function parse_commandline()
 		 help = "Import at most this number of producers (0 = no limit)."
 		 arg_type = Int
 		 default = 0
-	 "--dry-run"
-		 help = "Parse and print the producers, do not write in the database."
+	 "--apply"
+		 help = "Write in the database (default: dry run, the producers are only parsed and printed)."
 		 action = :store_true
 	 "--delay"
 		 help = "Seconds to wait between requests."
@@ -66,9 +66,28 @@ const MANGEONS_CATEGORIES = Dict(
 
 #### Helpers
 
-function mangeons_get(url::AbstractString)::Union{String, Nothing}
-	response = HTTP.get(url; status_exception=false, request_timeout=30, retries=3)
-	response.status == 200 ? String(response.body) : nothing
+function mangeons_get(url::AbstractString; quiet::Bool=false)::Union{String, Nothing}
+	try
+		response = HTTP.get(url; status_exception=false, request_timeout=30, retries=3)
+		if response.status != 200
+			quiet && return nothing
+			body = String(response.body)
+			println("HTTP ", response.status, " for ", url, " (server: ", HTTP.header(response, "Server", "?"),
+				", content-type: ", HTTP.header(response, "Content-Type", "?"), ") body: ", first(body, 200))
+			return nothing
+		end
+		return String(response.body)
+	catch err
+		println("HTTP ERROR for ", url, " : ", typeof(err), " : ", sprint(showerror, err))
+		return nothing
+	end
+end
+
+# Why the last page was skipped (printed by mangeons_import).
+const MANGEONS_SKIP_REASON = Ref("")
+function mangeons_skip(reason::AbstractString)
+	MANGEONS_SKIP_REASON[] = reason
+	missing
 end
 
 # Text of an HTML fragment (entities decoded, spaces normalized).
@@ -112,23 +131,42 @@ function mangeons_meta(html::String, property::String)::Union{String, Missing}
 end
 
 # schema.org LocalBusiness of the page (JSON-LD).
-function mangeons_local_business(html::String)::Union{Dict, Nothing}
-	open = "<script type=\"application/ld+json\">"
-	pos = 1
-	while (r = findnext(open, html, pos)) !== nothing
-		start = last(r) + 1
-		stop = findnext("</script>", html, start)
-		isnothing(stop) && break
-		try
-			json = JSON.parse(html[start:first(stop)-1])
-			if json isa Dict && get(json, "@type", "") == "LocalBusiness"
-				return json
-			end
-		catch err
-			# not valid JSON : next block
+function mangeons_find_business(json)::Union{AbstractDict, Nothing}
+	if json isa AbstractDict
+		t = get(json, "@type", "")
+		(t == "LocalBusiness" || (t isa AbstractVector && "LocalBusiness" in t)) && return json
+		for key in ("@graph", "mainEntity")
+			haskey(json, key) || continue
+			found = mangeons_find_business(json[key])
+			isnothing(found) || return found
 		end
-		pos = last(stop) + 1
+	elseif json isa AbstractVector
+		for item in json
+			found = mangeons_find_business(item)
+			isnothing(found) || return found
+		end
 	end
+	nothing
+end
+
+# Any <script ... type="application/ld+json" ...> (extra attributes, quotes, case), @graph or list.
+# Logs what was found when there is no LocalBusiness (the page may differ in prod).
+function mangeons_local_business(html::String)::Union{AbstractDict, Nothing}
+	nblocks = 0
+	types = String[]
+	for m in eachmatch(r"<script\b[^>]*type\s*=\s*[\"']?application/ld\+json[\"']?[^>]*>(.*?)</script>"is, html)
+		nblocks += 1
+		try
+			json = JSON.parse(strip(m.captures[1]))
+			found = mangeons_find_business(json)
+			isnothing(found) || return found # JSON.jl >= 1 returns JSON.Object, not Dict
+			push!(types, json isa AbstractDict ? string(get(json, "@type", get(json, "@graph", "?"))) : string(typeof(json)))
+		catch err
+			println("JSON-LD parse error : ", sprint(showerror, err), " ; block starts with : ", first(strip(m.captures[1]), 100))
+		end
+	end
+	println("No LocalBusiness : ", nblocks, " ld+json block(s), types : ", first(join(types, " | "), 300),
+		" ; 'ld+json' occurrences in page : ", count("ld+json", html), ", 'LocalBusiness' : ", count("LocalBusiness", html))
 	nothing
 end
 
@@ -196,7 +234,7 @@ function mangeons_rest()::Dict{String, Dict{Symbol, Any}}
 	end
 	page = 1
 	while true
-		body = mangeons_get(base*"at_biz_dir?per_page=100&page="*string(page)*"&_fields=link,date,modified,content,at_biz_dir-category")
+		body = mangeons_get(base*"at_biz_dir?per_page=100&page="*string(page)*"&_fields=link,date,modified,content,at_biz_dir-category"; quiet=page > 1)
 		isnothing(body) && break # a page after the last one is an error
 		items = JSON.parse(body)
 		isempty(items) && break
@@ -231,14 +269,14 @@ end
 # Returns the OpenProductProducer of a page, or missing if it can not be located.
 function parse_mangeonslocal_producer(url::String, rest::Dict{Symbol, Any})::Union{OpenProductProducer, Missing}
 	html = mangeons_get(url)
-	isnothing(html) && return missing
+	isnothing(html) && return mangeons_skip("page not downloaded (HTTP error, see above)")
 	ld = mangeons_local_business(html)
-	isnothing(ld) && return missing
+	isnothing(ld) && return mangeons_skip("no LocalBusiness JSON-LD in page ("*string(sizeof(html))*" bytes, starts with: "*first(html, 150)*")")
 	info = mangeons_info(Gumbo.parsehtml(html))
 	field(prefix) = mangeons_field(info, prefix)
 
 	name = mangeons_text(get(ld, "name", nothing))
-	ismissing(name) && return missing
+	ismissing(name) && return mangeons_skip("no name in JSON-LD")
 
 	# Contacts
 	email = mangeons_text(get(ld, "email", nothing))
@@ -271,14 +309,14 @@ function parse_mangeonslocal_producer(url::String, rest::Dict{Symbol, Any})::Uni
 	end
 	if isnothing(lat) || isnothing(lon) || lat == 0 || lon == 0
 		# No position : locate it from the address
-		ismissing(addressText) && return missing
+		ismissing(addressText) && return mangeons_skip("no position and no address")
 		lat, lon, _, postCode_, city_, address_ = OpenProduct.getXYFromAddress2(addressText)
-		lat == 0 && return missing
+		lat == 0 && return mangeons_skip("geocoding failed for address : "*addressText)
 		ismissing(city) && (city = city_; postCode = postCode_; address = address_)
 	elseif isnothing(split)
 		# Long address without "<zip> <city>" : city and zip from the position.
 		_, _, _, postCode_, city_, address_ = OpenProduct.getAddressFromXY(lat, lon)
-		city_ == "" && return missing
+		city_ == "" && return mangeons_skip("reverse geocoding failed for position "*string(lat)*","*string(lon))
 		city = city_
 		postCode = postCode_
 		address = address_
@@ -330,7 +368,7 @@ function mangeons_import(url::String, rest::Dict{Symbol, Any}, delay::Float64, d
 	try
 		producer = parse_mangeonslocal_producer(url, rest)
 		if ismissing(producer)
-			println("SKIP (can not read / locate) : ", url)
+			println("SKIP (can not read / locate) : ", url, " -- reason : ", MANGEONS_SKIP_REASON[])
 		elseif dryRun
 			println(producer)
 		else
@@ -345,6 +383,8 @@ function mangeons_import(url::String, rest::Dict{Symbol, Any}, delay::Float64, d
 end
 
 function crawl_mangeonslocal(args)
+	println(args["apply"] ? "MODE: APPLY (DB will be updated)" : "MODE: DRY RUN (use --apply to update DB)")
+	println("Julia ", VERSION, ", HTTP ", pkgversion(HTTP), ", JSON ", pkgversion(JSON), ", Gumbo ", pkgversion(Gumbo))
 	urls = mangeons_sitemap()
 	rest = mangeons_rest()
 	println("Sitemap : ", length(urls), " producers; REST API : ", length(rest), " producers.")
@@ -352,7 +392,7 @@ function crawl_mangeonslocal(args)
 	nb = 0
 	for (i, url) in enumerate(list)
 		println("[", i, "/", length(list), "] ", url)
-		mangeons_import(url, get(rest, url, Dict{Symbol, Any}()), args["delay"], args["dry-run"]) && (nb += 1)
+		mangeons_import(url, get(rest, url, Dict{Symbol, Any}()), args["delay"], !args["apply"]) && (nb += 1)
 	end
 	println(nb, "/", length(list), " producers imported.")
 end
